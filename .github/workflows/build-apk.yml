@@ -1,0 +1,77 @@
+name: Build Masyaba APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip project automatically
+        run: |
+          unzip -o MasyabaGame-v2.zip
+          cp -rn MasyabaGame/* .
+          rm -rf MasyabaGame
+
+      - name: Setup Android SDK, Java & Keystore
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/
+          mv /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ || true
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /tmp/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999
+          JAVA_PATH=$(dirname $(dirname $(readlink -f $(which java))))
+          mkdir -p ~/.config/godot
+          cat << EOF > ~/.config/godot/editor_settings-4.tres
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_PATH"
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Create export_presets.cfg
+        run: |
+          cat << 'EOF' > export_presets.cfg
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/Masyaba.apk"
+
+          [preset.0.options]
+          gradle_build/use_gradle_build=false
+          keystore/debug="/tmp/debug.keystore"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
+          permissions/internet=true
+          permissions/record_audio=true
+          package/unique_name="com.masyaba.game"
+          package/name="Masyaba"
+          EOF
+
+      - name: Export APK
+        run: |
+          mkdir -p build
+          godot --headless --verbose --export-debug "Android" build/Masyaba.apk
+
+      - name: Publish Direct APK Link
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0
+          name: Masyaba APK
+          files: build/Masyaba.apk
